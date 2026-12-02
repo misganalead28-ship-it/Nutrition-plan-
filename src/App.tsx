@@ -37,6 +37,7 @@ import {
   subscribeMealCompletions,
   subscribeUserSettings,
   toggleInsulinScheduleInFirestore,
+  updateInsulinScheduleInFirestore,
 } from './services/firestoreService';
 import type {
   BloodSugarReading,
@@ -124,6 +125,15 @@ function formatClockHHMM(date: Date): string {
   const h = String(date.getHours()).padStart(2, '0');
   const m = String(date.getMinutes()).padStart(2, '0');
   return `${h}:${m}`;
+}
+
+function formatEthiopianClock(date: Date): string {
+  const localMinutes = date.getHours() * 60 + date.getMinutes();
+  const ethiopianMinutes = (localMinutes - 6 * 60 + 24 * 60) % (24 * 60);
+  const hour = Math.floor(ethiopianMinutes / 60) % 12 || 12;
+  const minute = String(ethiopianMinutes % 60).padStart(2, '0');
+  const period = ethiopianMinutes < 12 * 60 ? 'ጠዋት' : 'ምሽት';
+  return `${hour}:${minute} ${period} (የኢትዮጵያ ሰዓት)`;
 }
 
 function formatShortDateTime(iso: string): string {
@@ -594,6 +604,19 @@ export default function App() {
     setInsulinSchedules((prev) => [...prev, { ...item, id: `ins-${Date.now()}` }]);
   }
 
+  function handleUpdateSchedule(
+    id: string,
+    updates: Partial<Pick<InsulinScheduleItem, 'labelAm' | 'insulinTypeAm' | 'doseUnits' | 'time24'>>
+  ) {
+    if (firebaseUser) {
+      void updateInsulinScheduleInFirestore(firebaseUser.uid, id, updates);
+      return;
+    }
+    setInsulinSchedules((prev) =>
+      prev.map((schedule) => schedule.id === id ? { ...schedule, ...updates } : schedule)
+    );
+  }
+
   function handleToggleScheduleEnabled(id: string) {
     const current = insulinSchedules.find((s) => s.id === id);
     if (firebaseUser && current) {
@@ -836,7 +859,7 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-100">
                     <span>ዛሬ {todayPlan.dayAm}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono-num">{formatClockHHMM(nowDate)}</span>
+                    <span className="font-mono-num">{formatEthiopianClock(nowDate)}</span>
                     <span aria-hidden="true">·</span>
                     <span>
                       {fastingSeasonMode
@@ -1047,6 +1070,7 @@ export default function App() {
               onRequestNotifications={handleRequestNotifications}
               onTestAlarm={handleTestAlarm}
               onAddSchedule={handleAddSchedule}
+              onUpdateSchedule={handleUpdateSchedule}
               onToggleScheduleEnabled={handleToggleScheduleEnabled}
               onDeleteSchedule={handleDeleteSchedule}
             />

@@ -5,6 +5,9 @@ import {
   CheckCircle2,
   Clock,
   Plus,
+  Pencil,
+  Save,
+  X,
   Settings2,
   Syringe,
   Trash2,
@@ -45,6 +48,10 @@ interface DailyCheckInCardProps {
   onRequestNotifications: () => void;
   onTestAlarm: () => void;
   onAddSchedule: (item: Omit<InsulinScheduleItem, 'id'>) => void;
+  onUpdateSchedule: (
+    id: string,
+    updates: Partial<Pick<InsulinScheduleItem, 'labelAm' | 'insulinTypeAm' | 'doseUnits' | 'time24'>>
+  ) => void;
   onToggleScheduleEnabled: (id: string) => void;
   onDeleteSchedule: (id: string) => void;
 }
@@ -60,6 +67,7 @@ export default function DailyCheckInCard({
   onRequestNotifications,
   onTestAlarm,
   onAddSchedule,
+  onUpdateSchedule,
   onToggleScheduleEnabled,
   onDeleteSchedule,
 }: DailyCheckInCardProps) {
@@ -70,6 +78,8 @@ export default function DailyCheckInCard({
   const [selectedScheduleId, setSelectedScheduleId] = useState<string>('');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [scheduleDraft, setScheduleDraft] = useState({ labelAm: '', insulinTypeAm: '', doseUnits: 10, time24: '07:00' });
 
   // Collapsible alarm settings drawer
   const [showAlarmSettings, setShowAlarmSettings] = useState<boolean>(false);
@@ -378,45 +388,35 @@ export default function DailyCheckInCard({
             </div>
           </div>
 
+          <p className="text-xs text-slate-500">ማሳወቂያዎች በዚህ መተግበሪያ ይሰራሉ፤ የስልኩን ዋና አላርም በቀጥታ መቆጣጠር በድር አሳሽ አይደገፍም። የማሳወቂያ ፈቃድ ያብሩ።</p>
+
           {/* Existing schedules */}
           <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
             {schedules.map((s) => (
-              <div
-                key={s.id}
-                className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <Clock className="w-3.5 h-3.5 text-emerald-700" />
-                  <span className="font-mono-num font-semibold text-slate-900">
-                    {s.time24}
-                  </span>
-                  <span className="text-slate-400">·</span>
-                  <span className="font-medium text-slate-800">{s.labelAm}</span>
-                  <span className="text-slate-400">·</span>
-                  <span className="font-mono-num text-emerald-800 font-semibold">
-                    {s.doseUnits} IU
-                  </span>
-                  <span className="text-slate-400">·</span>
-                  <span className="text-slate-500">{s.insulinTypeAm}</span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onToggleScheduleEnabled(s.id)}
-                    className="px-3 py-1.5 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
-                  >
-                    {s.enabled ? 'አላርም በርቷል' : 'አላርም ጠፍቷል'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSchedule(s.id)}
-                    aria-label={`${s.labelAm} ሰርዝ`}
-                    className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+              <div key={s.id} className="px-4 py-3 space-y-3 text-xs">
+                {editingScheduleId === s.id ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 items-end">
+                    <label className="space-y-1">ስም<input aria-label="የአላርም ስም" value={scheduleDraft.labelAm} onChange={(e) => setScheduleDraft({ ...scheduleDraft, labelAm: e.target.value })} className="w-full min-h-10 rounded-lg border px-2" /></label>
+                    <label className="space-y-1">አይነት<input aria-label="የኢንሱሊን አይነት" value={scheduleDraft.insulinTypeAm} onChange={(e) => setScheduleDraft({ ...scheduleDraft, insulinTypeAm: e.target.value })} className="w-full min-h-10 rounded-lg border px-2" /></label>
+                    <label className="space-y-1">መጠን (IU)<input aria-label="የኢንሱሊን መጠን" type="number" min="1" max="200" value={scheduleDraft.doseUnits} onChange={(e) => setScheduleDraft({ ...scheduleDraft, doseUnits: Number(e.target.value) })} className="w-full min-h-10 rounded-lg border px-2" /></label>
+                    <label className="space-y-1">ሰዓት<input aria-label="የአላርም ሰዓት" type="time" value={scheduleDraft.time24} onChange={(e) => setScheduleDraft({ ...scheduleDraft, time24: e.target.value })} className="w-full min-h-10 rounded-lg border px-2" /></label>
+                    <div className="sm:col-span-2 lg:col-span-4 flex gap-2">
+                      <button type="button" onClick={() => { onUpdateSchedule(s.id, scheduleDraft); setEditingScheduleId(null); }} className="min-h-10 px-3 rounded-lg bg-emerald-700 text-white inline-flex items-center gap-2"><Save className="w-4 h-4" />ለውጡን አስቀምጥ</button>
+                      <button type="button" onClick={() => setEditingScheduleId(null)} className="min-h-10 px-3 rounded-lg border inline-flex items-center gap-2"><X className="w-4 h-4" />ሰርዝ</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Clock className="w-3.5 h-3.5 text-emerald-700" /><span className="font-mono-num font-semibold text-slate-900">{s.time24}</span><span className="text-slate-400">·</span><span className="font-medium text-slate-800">{s.labelAm}</span><span className="text-slate-400">·</span><span className="font-mono-num text-emerald-800 font-semibold">{s.doseUnits} IU</span><span className="text-slate-400">·</span><span className="text-slate-500">{s.insulinTypeAm}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button type="button" onClick={() => { setEditingScheduleId(s.id); setScheduleDraft({ labelAm: s.labelAm, insulinTypeAm: s.insulinTypeAm, doseUnits: s.doseUnits, time24: s.time24 }); }} aria-label={`${s.labelAm} አርትዕ`} className="p-2 rounded-md border text-emerald-800 hover:bg-emerald-50"><Pencil className="w-4 h-4" /></button>
+                      <button type="button" onClick={() => onToggleScheduleEnabled(s.id)} className="px-3 py-1.5 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50">{s.enabled ? 'አላርም በርቷል' : 'አላርም ጠፍቷል'}</button>
+                      <button type="button" onClick={() => onDeleteSchedule(s.id)} aria-label={`${s.labelAm} ሰርዝ`} className="p-2 text-slate-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>

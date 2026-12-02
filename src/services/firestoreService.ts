@@ -277,6 +277,26 @@ export async function addInsulinScheduleToFirestore(
   }
 }
 
+export async function updateInsulinScheduleInFirestore(
+  uid: string,
+  scheduleId: string,
+  updates: Partial<Pick<InsulinScheduleItem, 'labelAm' | 'insulinTypeAm' | 'doseUnits' | 'time24' | 'timingKey'>>
+): Promise<void> {
+  const safeId = sanitizeId(scheduleId, 'ins');
+  const path = `users/${uid}/insulinSchedules/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'insulinSchedules', safeId), {
+      ...updates,
+      ...(updates.labelAm !== undefined ? { labelAm: updates.labelAm.trim().slice(0, 120) } : {}),
+      ...(updates.insulinTypeAm !== undefined ? { insulinTypeAm: updates.insulinTypeAm.trim().slice(0, 120) } : {}),
+      ...(updates.doseUnits !== undefined ? { doseUnits: Math.min(200, Math.max(1, Math.round(updates.doseUnits))) } : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function toggleInsulinScheduleInFirestore(
   uid: string,
   scheduleId: string,
