@@ -58,7 +58,7 @@ export function PWAInstallButton() {
                   id="pwa-install-guide-title"
                   className="text-base font-semibold"
                 >
-                  Sidama Rediet Hotel — መተግበሪያውን ይጫኑ
+                  nutrition planer — መተግበሪያውን ይጫኑ
                 </h2>
                 <p className="text-xs text-emerald-100 mt-0.5">
                   Install app on mobile or desktop home screen
@@ -139,7 +139,7 @@ export function PWAInstallButton() {
                     </div>
                     <p className="text-slate-600">
                       በአሳሹ አድራሻ ሳጥን (Address bar) በቀኝ በኩል ያለውን የመጫኛ ምልክት{' '}
-                      <strong>Install Sidama Rediet Hotel</strong> ይጫኑ፣ ወይም ከ⋮ ምናሌ{' '}
+                      <strong>Install nutrition planer</strong> ይጫኑ፣ ወይም ከ⋮ ምናሌ{' '}
                       <strong>Cast, save, and share → Install page as app</strong>{' '}
                       ይምረጡ።
                     </p>

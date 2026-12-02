@@ -11,10 +11,12 @@
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <rect x="28" y="28" width="456" height="456" rx="92" fill="none" stroke="url(#gold)" stroke-width="10" stroke-opacity="0.85" />
-  <circle cx="256" cy="256" r="142" fill="#ffffff" fill-opacity="0.08" stroke="url(#gold)" stroke-width="6" />
-  <!-- Stylized diamond / Ethiopian cross-inspired wellness emblem -->
-  <path d="M256 128 L292 220 L384 256 L292 292 L256 384 L220 292 L128 256 L220 220 Z" fill="url(#gold)" />
-  <circle cx="256" cy="256" r="44" fill="#064e3b" stroke="#ffffff" stroke-width="8" />
-  <path d="M256 232 V280 M232 256 H280" stroke="#ffffff" stroke-width="10" stroke-linecap="round" />
+  <circle cx="256" cy="256" r="188" fill="none" stroke="url(#gold)" stroke-width="10" stroke-opacity="0.85" />
+  <!-- Nutrition leaf above bowl -->
+  <path d="M256 122 C304 122 326 164 300 202 C276 236 236 226 226 196 C218 172 230 132 256 122 Z" fill="url(#gold)" />
+  <path d="M256 138 V212" stroke="#064e3b" stroke-width="6" stroke-linecap="round" />
+  <!-- Balanced nutrition bowl -->
+  <path d="M140 248 H372 C368 326 320 368 256 368 C192 368 144 326 140 248 Z" fill="#ffffff" />
+  <rect x="206" y="374" width="100" height="16" rx="8" fill="url(#gold)" />
+  <path d="M256 278 V326 M232 302 H280" stroke="#064e3b" stroke-width="12" stroke-linecap="round" />
 </svg>

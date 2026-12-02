@@ -23,8 +23,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Sidama Rediet Hotel',
-          short_name: 'Rediet Hotel',
+          name: 'nutrition planer',
+          short_name: 'Nutrition',
           description:
             'Culturally adapted Amharic diabetes nutrition, fasting meal planner, blood sugar tracker, and AI guidance assistant for Firezewd Mamuye.',
           theme_color: '#064e3b',

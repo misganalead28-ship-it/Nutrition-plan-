@@ -717,7 +717,7 @@ export default function App() {
             onClick={() => setActiveTab('dashboard')}
             className="text-lg font-bold tracking-tight text-emerald-950 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            ፍሬዘውድ ጤና
+            የፍሬ ጤና
           </button>
 
           <nav
@@ -831,7 +831,7 @@ export default function App() {
                     {PATIENT_PROFILE.genderAm}
                   </div>
                   <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-                    የስኳር ህመም፣ የአመጋገብ እና የኢንሱሊን ክትትል
+                    የፍሬ ጤና እና የምግብ ሥርዓት አማካሪ
                   </h1>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-100">
                     <span>ዛሬ {todayPlan.dayAm}</span>
