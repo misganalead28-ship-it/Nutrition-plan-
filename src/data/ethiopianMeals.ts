@@ -928,6 +928,8 @@ export function createInitialReadings(): BloodSugarReading[] {
   ];
 }
 
+export const BLOOD_SUGAR_PRESET_LOV: number[] = [85, 100, 115, 130, 145, 160, 180, 210, 250];
+
 export const SUGAR_NOTE_LOV: string[] = [
   'ሽሮ እና ጎመን በልቼ',
   'ጥቁር ጤፍ እንጀራ እና ምስር',

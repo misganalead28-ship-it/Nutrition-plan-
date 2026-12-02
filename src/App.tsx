@@ -7,13 +7,12 @@ import {
   CheckCircle2,
   Clock,
   Cloud,
-  Droplets,
-  LayoutGrid,
+  LayoutDashboard,
   LogIn,
   LogOut,
   MessageSquare,
   Syringe,
-  Utensils,
+  Trash2,
 } from 'lucide-react';
 import {
   onAuthStateChanged,
@@ -41,12 +40,12 @@ import {
 } from './services/firestoreService';
 import type {
   BloodSugarReading,
+  BloodSugarTiming,
   ChatMessage,
   DayKey,
   FastingSeasonKey,
   InsulinLog,
   InsulinScheduleItem,
-  MealPlanItem,
 } from './types';
 import {
   FASTING_SEASONS,
@@ -68,13 +67,12 @@ import {
   requestBrowserNotificationPermission,
   sendBrowserNotification,
 } from './utils/alarmSound';
-import MealPlannerView from './components/MealPlannerView';
-import DayModulesGrid from './components/DayModulesGrid';
-import BloodSugarTracker from './components/BloodSugarTracker';
-import InsulinManager from './components/InsulinManager';
+import DailyCheckInCard from './components/DailyCheckInCard';
+import BloodSugarChart from './components/BloodSugarChart';
+import DayModuleView from './components/DayModuleView';
 import AiAssistantPanel from './components/AiAssistantPanel';
 
-type ActiveTab = 'meals' | 'modules' | 'insulin' | 'sugar' | 'assistant';
+type ActiveTab = 'dashboard' | 'modules' | 'advisor';
 
 const STORAGE_KEYS = {
   readings: 'firezewd_sugar_readings_v1',
@@ -107,13 +105,13 @@ function createInitialChatMessage(
   const fastingLine = fastingSeasonMode
     ? `አሁን ${seasonNameAm} ላይ ስለሆኑ ሁሉም 7 ቀናት 100% የጾም ምግብ ናቸው።`
     : isFastingDay
-      ? `ዛሬ ${dayAm} የጾም ቀን ስለሆነ 100% የጾም (ከእንስሳት ተዋጽኦ ነጻ) ምግቦችን ብቻ እንመርጣለን።`
+      ? `ዛሬ ${dayAm} የጾም ቀን ስለሆነ 100% የጾም ምግቦችን ብቻ እንመርጣለን።`
       : `ዛሬ ${dayAm} መደበኛ ቀን ነው (ረቡዕ እና ዓርብ ሁልጊዜ 100% ጾም ናቸው)።`;
 
   return {
     id: 'welcome-1',
     role: 'model',
-    text: `ሰላም ${PATIENT_PROFILE.nameAm}። የደም ስኳርዎን መጠን ከምግብ ፕላንዎ እና ከኢንሱሊን መርፌ ሰዓትዎ ጋር በማገናኘት ተግባራዊ የአማርኛ ምክር ለመስጠት ዝግጁ ነኝ።\n\n${fastingLine}\n\nስለ ምግብ መጠን፣ የጾም አማራጮች፣ የመርፌ ሰዓት ወይም ስለ የደም ስኳር ንባብዎ ማንኛውንም ጥያቄ መጠየቅ ይችላሉ።`,
+    text: `ሰላም ${PATIENT_PROFILE.nameAm}። የደም ስኳርዎን፣ የምግብ ፕላንዎን እና የኢንሱሊን አወሳሰድዎን አገናዝቤ ተግባራዊ የአማርኛ ምክር ለመስጠት ዝግጁ ነኝ።\n\n${fastingLine}`,
     timestampIso: new Date().toISOString(),
   };
 }
@@ -124,9 +122,19 @@ function formatClockHHMM(date: Date): string {
   return `${h}:${m}`;
 }
 
+function formatShortDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const h = date.getHours().toString().padStart(2, '0');
+  const m = date.getMinutes().toString().padStart(2, '0');
+  return `${month}/${day} · ${h}:${m}`;
+}
+
 export default function App() {
   const todayDay = getTodayDayKey();
-  const [activeTab, setActiveTab] = useState<ActiveTab>('meals');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [selectedDay, setSelectedDay] = useState<DayKey>(todayDay);
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [heroImgFailed, setHeroImgFailed] = useState<boolean>(false);
@@ -164,7 +172,6 @@ export default function App() {
     return Notification.permission;
   });
 
-  // Active alarm state
   const [activeAlarmSchedule, setActiveAlarmSchedule] =
     useState<InsulinScheduleItem | null>(null);
   const [snoozedUntilMap, setSnoozedUntilMap] = useState<Record<string, number>>({});
@@ -255,7 +262,10 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEYS.chatMessages, JSON.stringify(chatMessages));
+      window.localStorage.setItem(
+        STORAGE_KEYS.chatMessages,
+        JSON.stringify(chatMessages)
+      );
     } catch {
       // Ignore storage errors
     }
@@ -270,7 +280,7 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Firestore real-time listeners (only when auth is ready & user is authenticated)
+  // Firestore real-time sync when signed in
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
 
@@ -326,7 +336,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, firebaseUser?.uid]);
 
-  // Live clock + insulin alarm monitor every 10 seconds
+  // Live clock + insulin alarm monitor
   useEffect(() => {
     const checkAlarms = () => {
       const now = new Date();
@@ -354,7 +364,10 @@ export default function App() {
         const minuteKey = `${todayKey}_${currentHHMM}`;
         const matchesTime = sched.time24 === currentHHMM;
 
-        if ((matchesTime || snoozeTriggeredNow) && triggeredMinuteMap[sched.id] !== minuteKey) {
+        if (
+          (matchesTime || snoozeTriggeredNow) &&
+          triggeredMinuteMap[sched.id] !== minuteKey
+        ) {
           setTriggeredMinuteMap((prev) => ({ ...prev, [sched.id]: minuteKey }));
           setActiveAlarmSchedule(sched);
           playInsulinAlarmChime();
@@ -384,6 +397,7 @@ export default function App() {
   const todayPlan =
     WEEKLY_MEAL_PLANS.find((d) => d.dayKey === todayDay) ?? WEEKLY_MEAL_PLANS[0];
   const isSelectedDayFasting = isFastingDayForMode(selectedDay, fastingSeasonMode);
+  const isTodayFasting = isFastingDayForMode(todayDay, fastingSeasonMode);
   const seasonNameAm =
     FASTING_SEASONS.find((s) => s.key === fastingSeasonKey)?.nameAm ??
     'ዐቢይ ጾም (ሁዳዴ)';
@@ -403,9 +417,7 @@ export default function App() {
     : null;
 
   const selectedDayMeals = getMealsForDay(selectedDay, fastingSeasonMode);
-  const completedTodayCount = selectedDayMeals.filter(
-    (m) => completedMeals[m.id]
-  ).length;
+  const todayMeals = getMealsForDay(todayDay, fastingSeasonMode);
 
   const todayDateKey = getTodayDateKey();
   const todayInsulinLogs = useMemo(
@@ -437,19 +449,19 @@ export default function App() {
     () =>
       buildIntegratedGuidance({
         latestReading,
-        todayMeals: selectedDayMeals,
+        todayMeals,
         completedMeals,
-        isFastingDay: isSelectedDayFasting,
-        dayAm: selectedDayPlan.dayAm,
+        isFastingDay: isTodayFasting,
+        dayAm: todayPlan.dayAm,
         schedules: insulinSchedules,
         todayLogs: todayInsulinLogs,
       }),
     [
       latestReading,
-      selectedDayMeals,
+      todayMeals,
       completedMeals,
-      isSelectedDayFasting,
-      selectedDayPlan.dayAm,
+      isTodayFasting,
+      todayPlan.dayAm,
       insulinSchedules,
       todayInsulinLogs,
     ]
@@ -477,9 +489,7 @@ export default function App() {
     try {
       await signOut(auth);
     } catch (err) {
-      setAuthError(
-        err instanceof Error ? err.message : 'መውጣት አልተቻለም።'
-      );
+      setAuthError(err instanceof Error ? err.message : 'መውጣት አልተቻለም።');
     } finally {
       setAuthBusy(false);
     }
@@ -499,16 +509,45 @@ export default function App() {
     }
   }
 
-  function handleAddReading(newItem: Omit<BloodSugarReading, 'id'>) {
-    if (firebaseUser) {
-      void addBloodSugarReadingToFirestore(firebaseUser.uid, newItem);
-      return;
+  function handleSaveCheckIn(params: {
+    glucoseMgDl?: number;
+    timing: BloodSugarTiming;
+    note?: string;
+    mealIdToComplete?: string;
+    insulinScheduleToLog?: InsulinScheduleItem;
+  }) {
+    if (typeof params.glucoseMgDl === 'number') {
+      const readingItem: Omit<BloodSugarReading, 'id'> = {
+        valueMgDl: params.glucoseMgDl,
+        timing: params.timing,
+        recordedAtIso: new Date().toISOString(),
+        note: params.note,
+      };
+      if (firebaseUser) {
+        void addBloodSugarReadingToFirestore(firebaseUser.uid, readingItem);
+      } else {
+        setReadings((prev) => [{ ...readingItem, id: `r-${Date.now()}` }, ...prev]);
+      }
     }
-    const reading: BloodSugarReading = {
-      ...newItem,
-      id: `r-${Date.now()}`,
-    };
-    setReadings((prev) => [reading, ...prev]);
+
+    if (params.mealIdToComplete) {
+      if (firebaseUser) {
+        void setMealCompletionInFirestore(
+          firebaseUser.uid,
+          params.mealIdToComplete,
+          true
+        );
+      } else {
+        setCompletedMeals((prev) => ({
+          ...prev,
+          [params.mealIdToComplete!]: true,
+        }));
+      }
+    }
+
+    if (params.insulinScheduleToLog) {
+      handleLogInsulinDose(params.insulinScheduleToLog);
+    }
   }
 
   function handleDeleteReading(id: string) {
@@ -531,16 +570,16 @@ export default function App() {
     }));
   }
 
-  function handleAskAiAboutMeal(meal: MealPlanItem) {
-    const prompt = `ዛሬ ${selectedDayPlan.dayAm} ለ${meal.slotAm} "${meal.titleAm}" (${meal.portionAm}) ለመብላት አስቤያለሁ። ከደም ስኳሬ እና ከኢንሱሊን መርፌ ሰዓቴ ጋር አገናዝበህ ምን ትመክረኛለህ?`;
+  function handleSummarizeTodayAndAdvise() {
+    const prompt = `ዛሬን አጠቃልልና ምክር ስጥ፡ የዛሬ (${todayPlan.dayAm}) የጾም ሁኔታዬን፣ የቅርብ ጊዜ የደም ስኳር ንባቤን፣ የዛሬ ምግቦቼን እና የኢንሱሊን አወሳሰዴን አገናዝበህ ግልጽና ተግባራዊ የአማርኛ ምክር ስጠኝ።`;
     setPendingAiPrompt(prompt);
-    setActiveTab('assistant');
+    setActiveTab('advisor');
   }
 
-  function handleAskAiIntegrated() {
-    const prompt = `የቅርብ ጊዜ የደም ስኳር ንባቤን፣ የዛሬ (${selectedDayPlan.dayAm}) ምግቦቼን እና የኢንሱሊን አወሳሰዴን አገናዝበህ ቀጣይ ምን ማድረግ እንዳለብኝ አጭር እና ግልጽ ምክር ስጠኝ።`;
+  function handleAskAiAboutDay() {
+    const prompt = `ዛሬ ${selectedDayPlan.dayAm} (${isSelectedDayFasting ? '100% ጾም' : 'መደበኛ'}) ቀን ነው። የዚህን ቀን ምግቦች ከደም ስኳር ንባቤ እና ከኢንሱሊን ሰዓቴ ጋር አገናዝበህ አጭር ምክር ስጠኝ።`;
     setPendingAiPrompt(prompt);
-    setActiveTab('assistant');
+    setActiveTab('advisor');
   }
 
   function handleAddSchedule(item: Omit<InsulinScheduleItem, 'id'>) {
@@ -548,11 +587,7 @@ export default function App() {
       void addInsulinScheduleToFirestore(firebaseUser.uid, item);
       return;
     }
-    const newSched: InsulinScheduleItem = {
-      ...item,
-      id: `ins-${Date.now()}`,
-    };
-    setInsulinSchedules((prev) => [...prev, newSched]);
+    setInsulinSchedules((prev) => [...prev, { ...item, id: `ins-${Date.now()}` }]);
   }
 
   function handleToggleScheduleEnabled(id: string) {
@@ -569,19 +604,16 @@ export default function App() {
   function handleDeleteSchedule(id: string) {
     if (firebaseUser) {
       void deleteInsulinScheduleFromFirestore(firebaseUser.uid, id);
-      if (activeAlarmSchedule?.id === id) {
-        setActiveAlarmSchedule(null);
-      }
-      return;
+    } else {
+      setInsulinSchedules((prev) => prev.filter((s) => s.id !== id));
     }
-    setInsulinSchedules((prev) => prev.filter((s) => s.id !== id));
     if (activeAlarmSchedule?.id === id) {
       setActiveAlarmSchedule(null);
     }
   }
 
   function handleLogInsulinDose(schedule: InsulinScheduleItem) {
-    const newLogPayload: Omit<InsulinLog, 'id'> = {
+    const payload: Omit<InsulinLog, 'id'> = {
       scheduleId: schedule.id,
       labelAm: schedule.labelAm,
       insulinTypeAm: schedule.insulinTypeAm,
@@ -591,17 +623,10 @@ export default function App() {
       status: 'taken',
     };
     if (firebaseUser) {
-      void addInsulinLogToFirestore(firebaseUser.uid, newLogPayload);
-      if (activeAlarmSchedule?.id === schedule.id) {
-        setActiveAlarmSchedule(null);
-      }
-      return;
+      void addInsulinLogToFirestore(firebaseUser.uid, payload);
+    } else {
+      setInsulinLogs((prev) => [{ ...payload, id: `ilog-${Date.now()}` }, ...prev]);
     }
-    const newLog: InsulinLog = {
-      ...newLogPayload,
-      id: `ilog-${Date.now()}`,
-    };
-    setInsulinLogs((prev) => [newLog, ...prev]);
     if (activeAlarmSchedule?.id === schedule.id) {
       setActiveAlarmSchedule(null);
     }
@@ -629,7 +654,7 @@ export default function App() {
       nextInsulinSchedule ??
       insulinSchedules[0] ?? {
         id: 'test-ins',
-        labelAm: 'የመርፌ ሰዓት ማሳወቂያ ሙከራ',
+        labelAm: 'የመርፌ ሰዓት ማሳወቂያ',
         insulinTypeAm: 'Mixtard 70/30 (ድብልቅ ኢንሱሊን)',
         doseUnits: 10,
         time24: formatClockHHMM(new Date()),
@@ -663,37 +688,37 @@ export default function App() {
     ]);
   }
 
-  function handleJumpToSugarLog() {
-    setActiveTab('sugar');
+  function handleJumpToCheckIn() {
+    setActiveTab('dashboard');
     window.setTimeout(() => {
       document.getElementById('glucose-value')?.focus();
-    }, 50);
+    }, 60);
   }
 
   const navItems: Array<{ key: ActiveTab; label: string }> = [
-    { key: 'meals', label: 'ዛሬ እና ምግብ' },
-    { key: 'modules', label: 'የ7 ቀን ሞጁሎች' },
-    { key: 'insulin', label: 'የመርፌ አላርም' },
-    { key: 'sugar', label: 'የደም ስኳር' },
-    { key: 'assistant', label: 'AI ረዳት' },
+    { key: 'dashboard', label: 'ዳሽቦርድ' },
+    { key: 'modules', label: 'የቀናት ሞጁል' },
+    { key: 'advisor', label: 'የAI ምክር' },
   ];
+
+  const enabledSchedulesCount = insulinSchedules.filter((s) => s.enabled).length;
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      {/* Top Bar Contract: Zone 1 (1-line brand), Zone 2 (5 single-line nav links), Zone 3 (1 primary CTA) */}
+      {/* Minimal 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <button
             type="button"
-            onClick={() => setActiveTab('meals')}
-            className="text-lg font-bold tracking-tight text-emerald-950 whitespace-nowrap shrink-0 cursor-pointer text-left"
+            onClick={() => setActiveTab('dashboard')}
+            className="text-lg font-bold tracking-tight text-emerald-950 whitespace-nowrap shrink-0 cursor-pointer"
           >
             ፍሬዘውድ ጤና
           </button>
 
           <nav
             aria-label="ዋና ማውጫ"
-            className="hidden md:flex items-center gap-6 text-sm font-medium"
+            className="hidden md:flex items-center gap-8 text-sm font-medium"
           >
             {navItems.map((item) => {
               const active = activeTab === item.key;
@@ -717,7 +742,7 @@ export default function App() {
           <div className="flex items-center shrink-0">
             <button
               type="button"
-              onClick={handleJumpToSugarLog}
+              onClick={handleJumpToCheckIn}
               className="min-h-[40px] px-4 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               ስኳር መዝግብ
@@ -733,17 +758,18 @@ export default function App() {
           aria-live="assertive"
           className="bg-amber-50 border-b border-amber-300"
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-3">
               <BellRing className="w-5 h-5 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
               <div className="text-sm text-amber-950">
-                <span className="font-bold">የመርፌ ሰዓት ደርሷል ({activeAlarmSchedule.time24})፡ </span>
+                <span className="font-bold">
+                  የመርፌ ሰዓት ደርሷል ({activeAlarmSchedule.time24})፡{' '}
+                </span>
                 <span>
                   {activeAlarmSchedule.labelAm} —{' '}
                   <strong className="font-mono-num">
                     {activeAlarmSchedule.doseUnits} IU
-                  </strong>{' '}
-                  ({activeAlarmSchedule.insulinTypeAm})
+                  </strong>
                 </span>
               </div>
             </div>
@@ -769,60 +795,56 @@ export default function App() {
       )}
 
       {/* Main Content Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-12 space-y-6">
-        {/* Attractive Cultural Hero Header + Fasting Season Controls */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-12 space-y-6">
+        {/* Warm Emerald-Green, Gold & White Profile Header + Single Diet Mode Toggle */}
         <section
-          aria-label="የተጠቃሚ መገለጫ እና የጾም ሁኔታ"
-          className="rounded-2xl overflow-hidden border border-slate-200 bg-white"
+          aria-label="የተጠቃሚ መገለጫ እና የአመጋገብ ሁኔታ"
+          className="rounded-2xl overflow-hidden border border-emerald-900/15 bg-white"
         >
-          {/* Upper Cultural Header Band */}
-          <div className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 text-white p-5 sm:p-6">
+          <div className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-emerald-800 text-white px-6 py-6">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               <div className="flex items-center gap-4 sm:gap-5">
                 {!heroImgFailed ? (
-                  <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-xl overflow-hidden border-2 border-amber-300/70 shrink-0 bg-emerald-900">
+                  <div className="w-20 h-24 rounded-xl overflow-hidden border-2 border-amber-300/80 shrink-0 bg-emerald-900">
                     <img
                       src={CULTURAL_HEADER_IMAGE}
-                      alt="የቅድስት ድንግል ማርያም እና የጌታችን ባህላዊ የኢትዮጵያ ስዕል"
+                      alt="የቅድስት ድንግል ማርያም እና የጌታችን ባህላዊ ስዕል"
                       referrerPolicy="no-referrer"
                       onError={() => setHeroImgFailed(true)}
                       className="w-full h-full object-cover"
                     />
                   </div>
                 ) : (
-                  <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-xl border border-amber-300/60 bg-emerald-900 flex items-center justify-center shrink-0">
+                  <div className="w-20 h-24 rounded-xl border border-amber-300/60 bg-emerald-900 flex items-center justify-center shrink-0">
                     <Syringe className="w-7 h-7 text-amber-200" />
                   </div>
                 )}
 
                 <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-100/90">
-                    <span>የግል የስኳር ህመም እና የአመጋገብ ክትትል</span>
+                  <div className="text-xs text-amber-200 font-medium">
+                    {PATIENT_PROFILE.nameAm} | {PATIENT_PROFILE.age} ዓመት |{' '}
+                    {PATIENT_PROFILE.genderAm}
+                  </div>
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                    የስኳር ህመም፣ የአመጋገብ እና የኢንሱሊን ክትትል
+                  </h1>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-100">
+                    <span>ዛሬ {todayPlan.dayAm}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{PATIENT_PROFILE.age} ዓመት</span>
+                    <span className="font-mono-num">{formatClockHHMM(nowDate)}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{PATIENT_PROFILE.genderAm}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono-num">
-                      ዛሬ {todayPlan.dayAm} · {formatClockHHMM(nowDate)}
+                    <span>
+                      {fastingSeasonMode
+                        ? `${seasonNameAm} (ሁሉም 7 ቀናት ጾም)`
+                        : 'መደበኛ ሳምንት (ረቡዕ እና ዓርብ 100% ጾም)'}
                     </span>
                   </div>
-
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-                    ሰላም {PATIENT_PROFILE.nameAm} ({PATIENT_PROFILE.nameEn})
-                  </h1>
-
-                  <p className="text-xs sm:text-sm text-emerald-100/90 leading-relaxed max-w-2xl">
-                    {fastingSeasonMode
-                      ? `${seasonNameAm} ነቅቷል — ሰኞ እስከ እሑድ ሁሉም 7 ቀናት 100% የጾም (ከእንስሳት ተዋጽኦ ነጻ) ምግቦች ናቸው።`
-                      : 'መደበኛ ሳምንት — ረቡዕ እና ዓርብ 100% የጾም ምግቦች ሲሆኑ የመርፌ ሰዓትዎ በአላርም ይታወሳል።'}
-                  </p>
                 </div>
               </div>
 
-              {/* Fasting Season Mode Selector + Firebase Cloud Sync */}
-              <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
-                <div className="flex flex-wrap items-center gap-2">
+              {/* Single Diet Mode Toggle + Cloud Sync */}
+              <div className="flex flex-col items-stretch sm:items-end gap-2.5 shrink-0">
+                <div className="flex items-center justify-end">
                   {firebaseUser ? (
                     <div className="flex items-center gap-2 text-xs text-emerald-100">
                       <Cloud className="w-3.5 h-3.5 text-amber-300" />
@@ -843,40 +865,40 @@ export default function App() {
                       type="button"
                       disabled={authBusy || !authReady}
                       onClick={() => void handleGoogleSignIn()}
-                      className="min-h-[38px] px-3.5 py-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                      className="min-h-[36px] px-3 py-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
                       <LogIn className="w-3.5 h-3.5" />
-                      <span>በGoogle ይግቡ (Firebase ማመሳሰል)</span>
+                      <span>በGoogle አስቀምጥ (Firebase)</span>
                     </button>
                   )}
                 </div>
 
                 <div
-                  className="flex items-center gap-1 p-1 bg-emerald-950/60 border border-white/15 rounded-lg"
+                  className="flex items-center gap-1 p-1 bg-emerald-950/60 border border-amber-300/30 rounded-xl"
                   role="group"
-                  aria-label="የሳምንቱ የጾም ሁኔታ"
+                  aria-label="የአመጋገብ ሁኔታ ምረጥ"
                 >
                   <button
                     type="button"
                     onClick={() => handleChangeFastingMode(false)}
-                    className={`min-h-[40px] px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[40px] px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       !fastingSeasonMode
-                        ? 'bg-white text-emerald-950'
+                        ? 'bg-white text-emerald-950 font-semibold'
                         : 'text-emerald-100 hover:text-white'
                     }`}
                   >
-                    መደበኛ ሳምንት (ረቡዕ/ዓርብ ጾም)
+                    መደበኛ ሳምንት
                   </button>
                   <button
                     type="button"
                     onClick={() => handleChangeFastingMode(true)}
-                    className={`min-h-[40px] px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[40px] px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       fastingSeasonMode
                         ? 'bg-amber-300 text-emerald-950 font-semibold'
                         : 'text-emerald-100 hover:text-white'
                     }`}
                   >
-                    የአጽዋማት ወቅት (7 ቀን ጾም)
+                    የአጽዋማት ወቅት
                   </button>
                 </div>
 
@@ -905,129 +927,238 @@ export default function App() {
               </div>
             </div>
           </div>
-
-          {/* 4-Column Quick Status Strip */}
-          <div className="px-5 sm:px-6 py-4 grid grid-cols-2 lg:grid-cols-4 gap-4 border-b border-slate-200 bg-white">
-            <div>
-              <div className="text-xs text-slate-500">የተመረጠው ቀን ሞጁል</div>
-              <div className="mt-1 text-sm sm:text-base font-semibold text-slate-900">
-                {selectedDayPlan.dayAm}
-                {selectedDay === todayDay ? ' (ዛሬ)' : ''} ·{' '}
-                <span
-                  className={
-                    isSelectedDayFasting ? 'text-teal-700' : 'text-slate-700'
-                  }
-                >
-                  {isSelectedDayFasting ? '100% ጾም' : 'ፍስግ'}
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <div className="text-xs text-slate-500">የቅርብ የደም ስኳር</div>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-sm sm:text-base font-semibold text-slate-900 font-mono-num">
-                  {latestReading ? `${latestReading.valueMgDl} mg/dL` : '—'}
-                </span>
-                {latestReading && latestStatus && (
-                  <span
-                    className={`text-xs font-medium ${
-                      latestStatus.statusKey === 'normal'
-                        ? 'text-emerald-700'
-                        : latestStatus.statusKey === 'elevated'
-                          ? 'text-amber-700'
-                          : 'text-red-700'
-                    }`}
-                  >
-                    {TIMING_SHORT_LABELS[latestReading.timing]}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <div className="text-xs text-slate-500">ቀጣይ የመርፌ ሰዓት</div>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <span className="text-sm sm:text-base font-semibold text-slate-900 font-mono-num flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-emerald-700" />
-                  {nextInsulinSchedule
-                    ? `${nextInsulinSchedule.time24} (${nextInsulinSchedule.doseUnits} IU)`
-                    : 'የለም'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('insulin')}
-                  className="text-xs font-medium text-emerald-700 hover:underline whitespace-nowrap cursor-pointer"
-                >
-                  አስተካክል
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <div className="text-xs text-slate-500">የዛሬ ምግቦች እና መርፌ</div>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <span className="text-sm sm:text-base font-semibold text-slate-900 font-mono-num">
-                  ምግብ {completedTodayCount}/{selectedDayMeals.length} · መርፌ{' '}
-                  {todayInsulinLogs.length}/{insulinSchedules.filter((s) => s.enabled).length}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Integrated Guidance Connecting Blood Sugar + Nutrition Plan + Insulin */}
-          <div className="px-5 sm:px-6 py-4 bg-slate-50/70 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1.5 flex-1">
-              <div className="flex items-center gap-2 text-xs font-semibold">
-                {integratedGuidance.level === 'good' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                ) : (
-                  <AlertTriangle
-                    className={`w-4 h-4 shrink-0 ${
-                      integratedGuidance.level === 'alert'
-                        ? 'text-red-600'
-                        : 'text-amber-600'
-                    }`}
-                  />
-                )}
-                <span
-                  className={
-                    integratedGuidance.level === 'good'
-                      ? 'text-emerald-900'
-                      : integratedGuidance.level === 'alert'
-                        ? 'text-red-800'
-                        : 'text-amber-900'
-                  }
-                >
-                  {integratedGuidance.headlineAm}
-                </span>
-              </div>
-              <p className="text-xs text-slate-700 leading-relaxed">
-                <strong className="text-slate-900">አመጋገብ፡ </strong>
-                {integratedGuidance.nutritionAdviceAm}
-              </p>
-              <p className="text-xs text-slate-700 leading-relaxed">
-                <strong className="text-slate-900">ኢንሱሊን፡ </strong>
-                {integratedGuidance.insulinAdviceAm}
-              </p>
-            </div>
-
-            <div className="shrink-0">
-              <button
-                type="button"
-                onClick={handleAskAiIntegrated}
-                className="min-h-[40px] px-4 py-2 bg-white border border-slate-300 hover:border-emerald-700 hover:text-emerald-900 text-slate-800 text-xs font-medium rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
-              >
-                <Bot className="w-4 h-4 text-emerald-700" />
-                <span>ከAI የተቀናጀ ምክር ጠይቅ</span>
-              </button>
-            </div>
-          </div>
         </section>
 
-        {/* Active View */}
-        {activeTab === 'meals' && (
-          <MealPlannerView
+        {/* Tab 1: Calm Smart Dashboard */}
+        {activeTab === 'dashboard' && (
+          <div className="space-y-6">
+            {/* Smart Dashboard Overview + Single Combined "ዛሬን አጠቃልልና ምክር ስጥ" Button */}
+            <section
+              aria-label="የዛሬ ጠቅላላ እይታ"
+              className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                <div>
+                  <div className="text-xs text-slate-500">የዛሬ የጾም ሁኔታ</div>
+                  <div
+                    className={`mt-1.5 text-lg font-semibold ${
+                      isTodayFasting ? 'text-teal-700' : 'text-slate-900'
+                    }`}
+                  >
+                    {todayPlan.dayAm} · {isTodayFasting ? '100% የጾም ምግብ' : 'መደበኛ / ፍስግ'}
+                  </div>
+                  <div className="mt-1 text-xs text-slate-500">
+                    {fastingSeasonMode
+                      ? seasonNameAm
+                      : isTodayFasting
+                        ? 'የረቡዕ / ዓርብ የጾም ቀን'
+                        : 'ረቡዕ እና ዓርብ ጾም ናቸው'}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-xs text-slate-500">የቅርብ የደም ስኳር</div>
+                  <div className="mt-1.5 flex items-baseline gap-2">
+                    <span className="text-2xl font-semibold text-slate-900 font-mono-num">
+                      {latestReading ? `${latestReading.valueMgDl}` : '—'}
+                    </span>
+                    <span className="text-xs text-slate-500">mg/dL</span>
+                  </div>
+                  {latestReading && latestStatus && (
+                    <div className="mt-1 flex items-center gap-1.5 text-xs">
+                      {latestStatus.statusKey === 'normal' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      ) : (
+                        <AlertTriangle
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            latestStatus.statusKey === 'elevated'
+                              ? 'text-amber-600'
+                              : 'text-red-600'
+                          }`}
+                        />
+                      )}
+                      <span
+                        className={
+                          latestStatus.statusKey === 'normal'
+                            ? 'text-emerald-700 font-medium'
+                            : latestStatus.statusKey === 'elevated'
+                              ? 'text-amber-700 font-medium'
+                              : 'text-red-700 font-medium'
+                        }
+                      >
+                        {latestStatus.labelAm} · {TIMING_SHORT_LABELS[latestReading.timing]}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="text-xs text-slate-500">የኢንሱሊን ሁኔታ</div>
+                  <div className="mt-1.5 text-lg font-semibold text-slate-900 font-mono-num">
+                    {todayInsulinLogs.length} / {enabledSchedulesCount} ተወስዷል
+                  </div>
+                  <div className="mt-1 text-xs text-slate-500 flex items-center gap-1.5 font-mono-num">
+                    <Clock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span>
+                      {nextInsulinSchedule
+                        ? `ቀጣይ አላርም: ${nextInsulinSchedule.time24} (${nextInsulinSchedule.doseUnits} IU)`
+                        : 'የተዋቀረ አላርም የለም'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Holistic Summary Line + Single Combined Action Button */}
+              <div className="pt-5 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1 flex-1">
+                  <div className="text-xs font-semibold text-emerald-900">
+                    {integratedGuidance.headlineAm}
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {integratedGuidance.nutritionAdviceAm} {integratedGuidance.insulinAdviceAm}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSummarizeTodayAndAdvise}
+                  className="min-h-[44px] px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium rounded-xl transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Bot className="w-4 h-4" />
+                  <span>ዛሬን አጠቃልልና ምክር ስጥ</span>
+                </button>
+              </div>
+            </section>
+
+            {/* Single LOV-Driven Daily Check-In Card */}
+            <DailyCheckInCard
+              dayAm={todayPlan.dayAm}
+              todayMeals={todayMeals}
+              completedMeals={completedMeals}
+              schedules={insulinSchedules}
+              insulinLogs={insulinLogs}
+              notificationPermission={notificationPermission}
+              onSaveCheckIn={handleSaveCheckIn}
+              onRequestNotifications={handleRequestNotifications}
+              onTestAlarm={handleTestAlarm}
+              onAddSchedule={handleAddSchedule}
+              onToggleScheduleEnabled={handleToggleScheduleEnabled}
+              onDeleteSchedule={handleDeleteSchedule}
+            />
+
+            {/* Calm Trend Chart + Recent Readings */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <section
+                aria-labelledby="chart-section-heading"
+                className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6"
+              >
+                <h2
+                  id="chart-section-heading"
+                  className="text-base font-semibold text-slate-900 mb-1"
+                >
+                  የደም ስኳር ለውጥ
+                </h2>
+                <p className="text-xs text-slate-500 mb-4">
+                  የቅርብ ጊዜ ንባቦች ከዒላማ ክልል ጋር
+                </p>
+                <BloodSugarChart readings={readings} />
+              </section>
+
+              <section
+                aria-labelledby="recent-logs-heading"
+                className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl overflow-hidden"
+              >
+                <div className="px-6 py-4 border-b border-slate-200">
+                  <h2
+                    id="recent-logs-heading"
+                    className="text-base font-semibold text-slate-900"
+                  >
+                    የቅርብ ጊዜ መዝገቦች
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    የደም ስኳር እና የኢንሱሊን ታሪክ
+                  </p>
+                </div>
+
+                <div className="divide-y divide-slate-200 max-h-[320px] overflow-y-auto">
+                  {sortedReadings.slice(0, 6).map((r) => {
+                    const st = classifyBloodSugar(r.valueMgDl, r.timing);
+                    return (
+                      <div
+                        key={r.id}
+                        className="px-6 py-3 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono-num font-semibold text-sm text-slate-900">
+                              {r.valueMgDl} mg/dL
+                            </span>
+                            <span
+                              className={
+                                st.statusKey === 'normal'
+                                  ? 'text-emerald-700 font-medium'
+                                  : st.statusKey === 'elevated'
+                                    ? 'text-amber-700 font-medium'
+                                    : 'text-red-700 font-medium'
+                              }
+                            >
+                              {st.labelAm}
+                            </span>
+                          </div>
+                          <div className="text-slate-500 mt-0.5 truncate">
+                            {TIMING_SHORT_LABELS[r.timing]} ·{' '}
+                            <span className="font-mono-num">
+                              {formatShortDateTime(r.recordedAtIso)}
+                            </span>
+                            {r.note ? ` · ${r.note}` : ''}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteReading(r.id)}
+                          aria-label={`${r.valueMgDl} mg/dL ሰርዝ`}
+                          className="p-2 text-slate-400 hover:text-red-600 shrink-0 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {todayInsulinLogs.slice(0, 3).map((l) => (
+                    <div
+                      key={l.id}
+                      className="px-6 py-3 bg-emerald-50/30 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-emerald-900">
+                          ኢንሱሊን · {l.labelAm} ({l.doseUnits} IU)
+                        </div>
+                        <div className="text-slate-500 mt-0.5 font-mono-num">
+                          {formatShortDateTime(l.takenAtIso)}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteInsulinLog(l.id)}
+                        aria-label="የኢንሱሊን መዝገብ ሰርዝ"
+                        className="p-2 text-slate-400 hover:text-red-600 shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2: Separate Day Modules (One Day Viewed at a Time) */}
+        {activeTab === 'modules' && (
+          <DayModuleView
             selectedDay={selectedDay}
             todayDay={todayDay}
             onSelectDay={setSelectedDay}
@@ -1035,49 +1166,12 @@ export default function App() {
             fastingSeasonKey={fastingSeasonKey}
             completedMeals={completedMeals}
             onToggleMealCompleted={handleToggleMealCompleted}
-            onAskAiAboutMeal={handleAskAiAboutMeal}
+            onAskAiAboutDay={handleAskAiAboutDay}
           />
         )}
 
-        {activeTab === 'modules' && (
-          <DayModulesGrid
-            todayDay={todayDay}
-            selectedDay={selectedDay}
-            fastingSeasonMode={fastingSeasonMode}
-            fastingSeasonKey={fastingSeasonKey}
-            completedMeals={completedMeals}
-            onToggleMealCompleted={handleToggleMealCompleted}
-            onOpenDayModule={(day) => {
-              setSelectedDay(day);
-              setActiveTab('meals');
-            }}
-          />
-        )}
-
-        {activeTab === 'insulin' && (
-          <InsulinManager
-            schedules={insulinSchedules}
-            logs={insulinLogs}
-            notificationPermission={notificationPermission}
-            onRequestNotifications={handleRequestNotifications}
-            onTestAlarm={handleTestAlarm}
-            onAddSchedule={handleAddSchedule}
-            onToggleScheduleEnabled={handleToggleScheduleEnabled}
-            onDeleteSchedule={handleDeleteSchedule}
-            onLogDose={handleLogInsulinDose}
-            onDeleteLog={handleDeleteInsulinLog}
-          />
-        )}
-
-        {activeTab === 'sugar' && (
-          <BloodSugarTracker
-            readings={readings}
-            onAddReading={handleAddReading}
-            onDeleteReading={handleDeleteReading}
-          />
-        )}
-
-        {activeTab === 'assistant' && (
+        {/* Tab 3: Holistic AI Advisor */}
+        {activeTab === 'advisor' && (
           <AiAssistantPanel
             selectedDay={selectedDay}
             todayDay={todayDay}
@@ -1097,74 +1191,48 @@ export default function App() {
 
       {/* Quiet Footer */}
       <footer className="hidden md:block border-t border-slate-200 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
-          <span>
-            ለ{PATIENT_PROFILE.nameAm} የተዘጋጀ የስኳር ህመም አመጋገብ፣ የመርፌ አላርም እና የደም ስኳር ክትትል መተግበሪያ
-          </span>
-          <span>
-            የሕክምና ምክርን አይተካም — የኢንሱሊን መጠን ለመቀየር ሁልጊዜ ሐኪምዎን ያማክሩ
-          </span>
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
+          <span>ለ{PATIENT_PROFILE.nameAm} የተዘጋጀ የስኳር ህመም ክትትል</span>
+          <span>የሕክምና ምክርን አይተካም — የኢንሱሊን መጠን ለመቀየር ሐኪምዎን ያማክሩ</span>
         </div>
       </footer>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Minimal 3-Tab Mobile Bottom Navigation */}
       <nav
         aria-label="የሞባይል ማውጫ"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 h-16"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-3 h-16"
       >
         <button
           type="button"
-          onClick={() => setActiveTab('meals')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer ${
-            activeTab === 'meals' ? 'text-emerald-700' : 'text-slate-600'
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${
+            activeTab === 'dashboard' ? 'text-emerald-700' : 'text-slate-600'
           }`}
         >
-          <Utensils className="w-5 h-5" />
-          <span className="truncate max-w-full px-1">ምግብ</span>
+          <LayoutDashboard className="w-5 h-5" />
+          <span>ዳሽቦርድ</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('modules')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${
             activeTab === 'modules' ? 'text-emerald-700' : 'text-slate-600'
           }`}
         >
-          <LayoutGrid className="w-5 h-5" />
-          <span className="truncate max-w-full px-1">ሞጁሎች</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('insulin')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer ${
-            activeTab === 'insulin' ? 'text-emerald-700' : 'text-slate-600'
-          }`}
-        >
           <CalendarDays className="w-5 h-5" />
-          <span className="truncate max-w-full px-1">መርፌ</span>
+          <span>የቀናት ሞጁል</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveTab('sugar')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer ${
-            activeTab === 'sugar' ? 'text-emerald-700' : 'text-slate-600'
-          }`}
-        >
-          <Droplets className="w-5 h-5" />
-          <span className="truncate max-w-full px-1">ስኳር</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('assistant')}
-          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer ${
-            activeTab === 'assistant' ? 'text-emerald-700' : 'text-slate-600'
+          onClick={() => setActiveTab('advisor')}
+          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${
+            activeTab === 'advisor' ? 'text-emerald-700' : 'text-slate-600'
           }`}
         >
           <MessageSquare className="w-5 h-5" />
-          <span className="truncate max-w-full px-1">AI</span>
+          <span>የAI ምክር</span>
         </button>
       </nav>
     </div>
