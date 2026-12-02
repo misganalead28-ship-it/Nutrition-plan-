@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import {VitePWA} from 'vite-plugin-pwa';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
@@ -27,6 +28,44 @@ export default defineConfig(() => {
           }
         },
       },
+      VitePWA({
+        registerType: 'prompt',
+        includeAssets: ['pwa-icon-192.png', 'pwa-icon-512.png', 'apple-touch-icon.png'],
+        manifest: {
+          name: 'ፍሬዘውድ ጤና — የስኳር ህመም አመጋገብ እና ክትትል',
+          short_name: 'ፍሬዘውድ ጤና',
+          description: 'የአመጋገብ፣ የደም ስኳር እና የኢንሱሊን ክትትል።',
+          lang: 'am',
+          start_url: '/',
+          scope: '/',
+          display: 'standalone',
+          display_override: ['standalone', 'minimal-ui'],
+          orientation: 'portrait-primary',
+          background_color: '#f8fafc',
+          theme_color: '#064e3b',
+          icons: [
+            {
+              src: '/pwa-icon-192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any maskable',
+            },
+            {
+              src: '/pwa-icon-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any maskable',
+            },
+          ],
+        },
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webp,woff2}'],
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//],
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+        },
+      }),
     ],
     resolve: {
       alias: {

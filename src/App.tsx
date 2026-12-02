@@ -71,6 +71,7 @@ import DailyCheckInCard from './components/DailyCheckInCard';
 import BloodSugarChart from './components/BloodSugarChart';
 import DayModuleView from './components/DayModuleView';
 import AiAssistantPanel from './components/AiAssistantPanel';
+import PwaControls from './components/PwaControls';
 
 type ActiveTab = 'dashboard' | 'modules' | 'advisor';
 
@@ -739,7 +740,8 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <PwaControls />
             <button
               type="button"
               onClick={handleJumpToCheckIn}
