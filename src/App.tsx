@@ -72,6 +72,7 @@ import DailyCheckInCard from './components/DailyCheckInCard';
 import BloodSugarChart from './components/BloodSugarChart';
 import DayModuleView from './components/DayModuleView';
 import AiAssistantPanel from './components/AiAssistantPanel';
+import ReminderAlertControl from './components/ReminderAlertControl';
 import {
   OfflineIndicator,
   PWAInstallButton,
@@ -1057,6 +1058,8 @@ export default function App() {
                 </button>
               </div>
             </section>
+
+            <ReminderAlertControl schedules={insulinSchedules} />
 
             {/* Single LOV-Driven Daily Check-In Card */}
             <DailyCheckInCard
