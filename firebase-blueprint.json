@@ -1,0 +1,286 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Stores Firezewd Mamuye's fasting mode preferences and profile settings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the health tracker.",
+          "maxLength": 120
+        },
+        "fastingSeasonMode": {
+          "type": "boolean",
+          "description": "Whether 7-day Fasting Season mode is enabled."
+        },
+        "fastingSeasonKey": {
+          "type": "string",
+          "description": "Selected Ethiopian Orthodox fasting season key.",
+          "maxLength": 32,
+          "pattern": "^(hudade|filseta|nebiyat|hawaryat|nenewe)$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "fastingSeasonMode",
+        "fastingSeasonKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BloodSugarReading": {
+      "title": "BloodSugarReading",
+      "description": "A blood sugar measurement in mg/dL with timing context and optional note.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "valueMgDl": {
+          "type": "number",
+          "description": "Blood glucose reading in mg/dL (25 to 650)."
+        },
+        "timing": {
+          "type": "string",
+          "description": "Measurement timing context.",
+          "maxLength": 32,
+          "pattern": "^(fasting|before_meal|after_meal_2h|bedtime)$"
+        },
+        "recordedAtIso": {
+          "type": "string",
+          "description": "ISO-8601 timestamp when the reading was recorded.",
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional meal or symptom note.",
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "valueMgDl",
+        "timing",
+        "recordedAtIso",
+        "createdAt"
+      ]
+    },
+    "InsulinSchedule": {
+      "title": "InsulinSchedule",
+      "description": "Daily scheduled insulin injection reminder with dose and timing.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "labelAm": {
+          "type": "string",
+          "description": "Amharic label for the injection slot.",
+          "maxLength": 120
+        },
+        "insulinTypeAm": {
+          "type": "string",
+          "description": "Amharic insulin type description.",
+          "maxLength": 120
+        },
+        "doseUnits": {
+          "type": "number",
+          "description": "Prescribed insulin units (1 to 200 IU)."
+        },
+        "time24": {
+          "type": "string",
+          "description": "24-hour alarm time HH:MM.",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "timingKey": {
+          "type": "string",
+          "description": "Meal-relative timing key.",
+          "maxLength": 32,
+          "pattern": "^(before_breakfast|before_lunch|before_dinner|bedtime)$"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the alarm reminder is active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "labelAm",
+        "insulinTypeAm",
+        "doseUnits",
+        "time24",
+        "timingKey",
+        "enabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InsulinLog": {
+      "title": "InsulinLog",
+      "description": "Recorded insulin injection intake event.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scheduleId": {
+          "type": "string",
+          "description": "ID of the related InsulinSchedule document.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "labelAm": {
+          "type": "string",
+          "description": "Amharic schedule label.",
+          "maxLength": 120
+        },
+        "insulinTypeAm": {
+          "type": "string",
+          "description": "Amharic insulin type.",
+          "maxLength": 120
+        },
+        "doseUnits": {
+          "type": "number",
+          "description": "Dose taken in IU."
+        },
+        "takenAtIso": {
+          "type": "string",
+          "description": "ISO timestamp when taken.",
+          "maxLength": 40
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Calendar date YYYY-MM-DD.",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Dose status (taken or skipped).",
+          "maxLength": 16,
+          "pattern": "^(taken|skipped)$"
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note.",
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "scheduleId",
+        "labelAm",
+        "insulinTypeAm",
+        "doseUnits",
+        "takenAtIso",
+        "dateKey",
+        "status",
+        "createdAt"
+      ]
+    },
+    "MealCompletion": {
+      "title": "MealCompletion",
+      "description": "Tracks whether a meal item in the weekly nutrition plan is marked eaten.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mealId": {
+          "type": "string",
+          "description": "Meal plan identifier.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the meal has been marked eaten."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "mealId",
+        "completed",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Stores user-specific fasting preferences and profile settings."
+    },
+    "/users/{userId}/bloodSugarReadings/{readingId}": {
+      "schema": { "$ref": "#/entities/BloodSugarReading" },
+      "description": "Private blood sugar readings owned by the user."
+    },
+    "/users/{userId}/insulinSchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/InsulinSchedule" },
+      "description": "Private insulin injection alarm schedules owned by the user."
+    },
+    "/users/{userId}/insulinLogs/{logId}": {
+      "schema": { "$ref": "#/entities/InsulinLog" },
+      "description": "Private insulin intake logs owned by the user."
+    },
+    "/users/{userId}/mealCompletions/{mealId}": {
+      "schema": { "$ref": "#/entities/MealCompletion" },
+      "description": "Private meal completion states owned by the user."
+    }
+  }
+}

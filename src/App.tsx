@@ -6,12 +6,39 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
+  Cloud,
   Droplets,
   LayoutGrid,
+  LogIn,
+  LogOut,
   MessageSquare,
   Syringe,
   Utensils,
 } from 'lucide-react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { auth, googleProvider } from './firebase';
+import {
+  addBloodSugarReadingToFirestore,
+  addInsulinLogToFirestore,
+  addInsulinScheduleToFirestore,
+  deleteBloodSugarReadingFromFirestore,
+  deleteInsulinLogFromFirestore,
+  deleteInsulinScheduleFromFirestore,
+  ensureUserInitializedInFirestore,
+  saveUserFastingSettings,
+  setMealCompletionInFirestore,
+  subscribeBloodSugarReadings,
+  subscribeInsulinLogs,
+  subscribeInsulinSchedules,
+  subscribeMealCompletions,
+  subscribeUserSettings,
+  toggleInsulinScheduleInFirestore,
+} from './services/firestoreService';
 import type {
   BloodSugarReading,
   ChatMessage,
@@ -103,6 +130,10 @@ export default function App() {
   const [selectedDay, setSelectedDay] = useState<DayKey>(todayDay);
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [heroImgFailed, setHeroImgFailed] = useState<boolean>(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
 
   const [fastingSeasonMode, setFastingSeasonMode] = useState<boolean>(() =>
     readStorage<boolean>(STORAGE_KEYS.fastingMode, false)
@@ -224,14 +255,76 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.chatMessages,
-        JSON.stringify(chatMessages)
-      );
+      window.localStorage.setItem(STORAGE_KEYS.chatMessages, JSON.stringify(chatMessages));
     } catch {
       // Ignore storage errors
     }
   }, [chatMessages]);
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Firestore real-time listeners (only when auth is ready & user is authenticated)
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+
+    let cancelled = false;
+    const unsubs: Array<() => void> = [];
+
+    const initAndSubscribe = async () => {
+      try {
+        const settings = await ensureUserInitializedInFirestore({
+          uid: firebaseUser.uid,
+          fastingSeasonMode,
+          fastingSeasonKey,
+        });
+        if (cancelled) return;
+        setFastingSeasonMode(settings.fastingSeasonMode);
+        setFastingSeasonKey(settings.fastingSeasonKey);
+
+        unsubs.push(
+          subscribeUserSettings(firebaseUser.uid, (next) => {
+            setFastingSeasonMode(next.fastingSeasonMode);
+            setFastingSeasonKey(next.fastingSeasonKey);
+          }),
+          subscribeBloodSugarReadings(firebaseUser.uid, (items) => {
+            setReadings(items);
+          }),
+          subscribeInsulinSchedules(firebaseUser.uid, (items) => {
+            setInsulinSchedules(items);
+          }),
+          subscribeInsulinLogs(firebaseUser.uid, (items) => {
+            setInsulinLogs(items);
+          }),
+          subscribeMealCompletions(firebaseUser.uid, (map) => {
+            setCompletedMeals(map);
+          })
+        );
+      } catch (err) {
+        if (!cancelled) {
+          setAuthError(
+            err instanceof Error
+              ? err.message
+              : 'ከFirebase Firestore ጋር በመገናኘት ላይ ስህተት ተፈጥሯል።'
+          );
+        }
+      }
+    };
+
+    void initAndSubscribe();
+
+    return () => {
+      cancelled = true;
+      unsubs.forEach((u) => u());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, firebaseUser?.uid]);
 
   // Live clock + insulin alarm monitor every 10 seconds
   useEffect(() => {
@@ -362,7 +455,55 @@ export default function App() {
     ]
   );
 
+  async function handleGoogleSignIn() {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? `በGoogle መግባት አልተቻለም: ${err.message}`
+          : 'በGoogle መግባት አልተቻለም።'
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleSignOut() {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      await signOut(auth);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'መውጣት አልተቻለም።'
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  function handleChangeFastingMode(nextMode: boolean) {
+    setFastingSeasonMode(nextMode);
+    if (firebaseUser) {
+      void saveUserFastingSettings(firebaseUser.uid, nextMode, fastingSeasonKey);
+    }
+  }
+
+  function handleChangeFastingSeason(nextKey: FastingSeasonKey) {
+    setFastingSeasonKey(nextKey);
+    if (firebaseUser) {
+      void saveUserFastingSettings(firebaseUser.uid, fastingSeasonMode, nextKey);
+    }
+  }
+
   function handleAddReading(newItem: Omit<BloodSugarReading, 'id'>) {
+    if (firebaseUser) {
+      void addBloodSugarReadingToFirestore(firebaseUser.uid, newItem);
+      return;
+    }
     const reading: BloodSugarReading = {
       ...newItem,
       id: `r-${Date.now()}`,
@@ -371,13 +512,22 @@ export default function App() {
   }
 
   function handleDeleteReading(id: string) {
+    if (firebaseUser) {
+      void deleteBloodSugarReadingFromFirestore(firebaseUser.uid, id);
+      return;
+    }
     setReadings((prev) => prev.filter((r) => r.id !== id));
   }
 
   function handleToggleMealCompleted(mealId: string) {
+    const nextState = !completedMeals[mealId];
+    if (firebaseUser) {
+      void setMealCompletionInFirestore(firebaseUser.uid, mealId, nextState);
+      return;
+    }
     setCompletedMeals((prev) => ({
       ...prev,
-      [mealId]: !prev[mealId],
+      [mealId]: nextState,
     }));
   }
 
@@ -394,6 +544,10 @@ export default function App() {
   }
 
   function handleAddSchedule(item: Omit<InsulinScheduleItem, 'id'>) {
+    if (firebaseUser) {
+      void addInsulinScheduleToFirestore(firebaseUser.uid, item);
+      return;
+    }
     const newSched: InsulinScheduleItem = {
       ...item,
       id: `ins-${Date.now()}`,
@@ -402,12 +556,24 @@ export default function App() {
   }
 
   function handleToggleScheduleEnabled(id: string) {
+    const current = insulinSchedules.find((s) => s.id === id);
+    if (firebaseUser && current) {
+      void toggleInsulinScheduleInFirestore(firebaseUser.uid, id, !current.enabled);
+      return;
+    }
     setInsulinSchedules((prev) =>
       prev.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s))
     );
   }
 
   function handleDeleteSchedule(id: string) {
+    if (firebaseUser) {
+      void deleteInsulinScheduleFromFirestore(firebaseUser.uid, id);
+      if (activeAlarmSchedule?.id === id) {
+        setActiveAlarmSchedule(null);
+      }
+      return;
+    }
     setInsulinSchedules((prev) => prev.filter((s) => s.id !== id));
     if (activeAlarmSchedule?.id === id) {
       setActiveAlarmSchedule(null);
@@ -415,8 +581,7 @@ export default function App() {
   }
 
   function handleLogInsulinDose(schedule: InsulinScheduleItem) {
-    const newLog: InsulinLog = {
-      id: `ilog-${Date.now()}`,
+    const newLogPayload: Omit<InsulinLog, 'id'> = {
       scheduleId: schedule.id,
       labelAm: schedule.labelAm,
       insulinTypeAm: schedule.insulinTypeAm,
@@ -425,6 +590,17 @@ export default function App() {
       dateKey: getTodayDateKey(),
       status: 'taken',
     };
+    if (firebaseUser) {
+      void addInsulinLogToFirestore(firebaseUser.uid, newLogPayload);
+      if (activeAlarmSchedule?.id === schedule.id) {
+        setActiveAlarmSchedule(null);
+      }
+      return;
+    }
+    const newLog: InsulinLog = {
+      ...newLogPayload,
+      id: `ilog-${Date.now()}`,
+    };
     setInsulinLogs((prev) => [newLog, ...prev]);
     if (activeAlarmSchedule?.id === schedule.id) {
       setActiveAlarmSchedule(null);
@@ -432,6 +608,10 @@ export default function App() {
   }
 
   function handleDeleteInsulinLog(id: string) {
+    if (firebaseUser) {
+      void deleteInsulinLogFromFirestore(firebaseUser.uid, id);
+      return;
+    }
     setInsulinLogs((prev) => prev.filter((l) => l.id !== id));
   }
 
@@ -640,8 +820,37 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Fasting Season Mode Selector */}
+              {/* Fasting Season Mode Selector + Firebase Cloud Sync */}
               <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  {firebaseUser ? (
+                    <div className="flex items-center gap-2 text-xs text-emerald-100">
+                      <Cloud className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Firebase ተገናኝቷል</span>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        disabled={authBusy}
+                        onClick={() => void handleSignOut()}
+                        className="inline-flex items-center gap-1 text-white hover:underline cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>ውጣ</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={authBusy || !authReady}
+                      onClick={() => void handleGoogleSignIn()}
+                      className="min-h-[38px] px-3.5 py-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>በGoogle ይግቡ (Firebase ማመሳሰል)</span>
+                    </button>
+                  )}
+                </div>
+
                 <div
                   className="flex items-center gap-1 p-1 bg-emerald-950/60 border border-white/15 rounded-lg"
                   role="group"
@@ -649,7 +858,7 @@ export default function App() {
                 >
                   <button
                     type="button"
-                    onClick={() => setFastingSeasonMode(false)}
+                    onClick={() => handleChangeFastingMode(false)}
                     className={`min-h-[40px] px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       !fastingSeasonMode
                         ? 'bg-white text-emerald-950'
@@ -660,7 +869,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFastingSeasonMode(true)}
+                    onClick={() => handleChangeFastingMode(true)}
                     className={`min-h-[40px] px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       fastingSeasonMode
                         ? 'bg-amber-300 text-emerald-950 font-semibold'
@@ -676,7 +885,7 @@ export default function App() {
                     aria-label="የጾም ወቅት ምረጥ (LOV)"
                     value={fastingSeasonKey}
                     onChange={(e) =>
-                      setFastingSeasonKey(e.target.value as FastingSeasonKey)
+                      handleChangeFastingSeason(e.target.value as FastingSeasonKey)
                     }
                     className="min-h-[40px] px-3 py-2 bg-white text-slate-900 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-amber-300"
                   >
@@ -686,6 +895,12 @@ export default function App() {
                       </option>
                     ))}
                   </select>
+                )}
+
+                {authError && (
+                  <div className="text-xs text-amber-200 max-w-xs text-right">
+                    {authError}
+                  </div>
                 )}
               </div>
             </div>

@@ -1,0 +1,273 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'fastingSeasonMode',
+        'fastingSeasonKey',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'displayName',
+        'fastingSeasonMode',
+        'fastingSeasonKey',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.uid is string && data.uid == userId && isValidId(data.uid) &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.fastingSeasonMode is bool &&
+      data.fastingSeasonKey is string && data.fastingSeasonKey.size() <= 32 &&
+      data.fastingSeasonKey.matches('^(hudade|filseta|nebiyat|hawaryat|nenewe)$') &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidBloodSugarReading(data, userId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'valueMgDl',
+        'timing',
+        'recordedAtIso',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'valueMgDl',
+        'timing',
+        'recordedAtIso',
+        'note',
+        'createdAt'
+      ]) &&
+      data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+      (data.valueMgDl is int || data.valueMgDl is float) &&
+      data.valueMgDl >= 25 && data.valueMgDl <= 650 &&
+      data.timing is string && data.timing.size() <= 32 &&
+      data.timing.matches('^(fasting|before_meal|after_meal_2h|bedtime)$') &&
+      data.recordedAtIso is string && data.recordedAtIso.size() >= 10 && data.recordedAtIso.size() <= 40 &&
+      (!('note' in data) || (data.note is string && data.note.size() <= 140)) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidInsulinSchedule(data, userId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'labelAm',
+        'insulinTypeAm',
+        'doseUnits',
+        'time24',
+        'timingKey',
+        'enabled',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'labelAm',
+        'insulinTypeAm',
+        'doseUnits',
+        'time24',
+        'timingKey',
+        'enabled',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+      data.labelAm is string && data.labelAm.size() >= 1 && data.labelAm.size() <= 120 &&
+      data.insulinTypeAm is string && data.insulinTypeAm.size() >= 1 && data.insulinTypeAm.size() <= 120 &&
+      (data.doseUnits is int || data.doseUnits is float) &&
+      data.doseUnits >= 1 && data.doseUnits <= 200 &&
+      data.time24 is string && data.time24.size() == 5 &&
+      data.time24.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
+      data.timingKey is string && data.timingKey.size() <= 32 &&
+      data.timingKey.matches('^(before_breakfast|before_lunch|before_dinner|bedtime)$') &&
+      data.enabled is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidInsulinLog(data, userId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'scheduleId',
+        'labelAm',
+        'insulinTypeAm',
+        'doseUnits',
+        'takenAtIso',
+        'dateKey',
+        'status',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'scheduleId',
+        'labelAm',
+        'insulinTypeAm',
+        'doseUnits',
+        'takenAtIso',
+        'dateKey',
+        'status',
+        'note',
+        'createdAt'
+      ]) &&
+      data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+      data.scheduleId is string && isValidId(data.scheduleId) &&
+      data.labelAm is string && data.labelAm.size() >= 1 && data.labelAm.size() <= 120 &&
+      data.insulinTypeAm is string && data.insulinTypeAm.size() >= 1 && data.insulinTypeAm.size() <= 120 &&
+      (data.doseUnits is int || data.doseUnits is float) &&
+      data.doseUnits >= 1 && data.doseUnits <= 200 &&
+      data.takenAtIso is string && data.takenAtIso.size() >= 10 && data.takenAtIso.size() <= 40 &&
+      data.dateKey is string && data.dateKey.size() == 10 &&
+      data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.status is string && data.status.size() <= 16 &&
+      data.status.matches('^(taken|skipped)$') &&
+      (!('note' in data) || (data.note is string && data.note.size() <= 140)) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidMealCompletion(data, userId, mealId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'mealId',
+        'completed',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'mealId',
+        'completed',
+        'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+      data.mealId is string && data.mealId == mealId && data.mealId.size() >= 1 &&
+      data.mealId.size() <= 64 && data.mealId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.completed is bool &&
+      data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserSettings(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserSettings(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fastingSeasonMode',
+          'fastingSeasonKey',
+          'displayName',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /bloodSugarReadings/{readingId} {
+        allow get: if isValidId(userId) && isValidId(readingId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(readingId) &&
+          isOwner(userId) &&
+          isValidBloodSugarReading(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          hasParentUser(userId);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(readingId) && isOwner(userId);
+      }
+
+      match /insulinSchedules/{scheduleId} {
+        allow get: if isValidId(userId) && isValidId(scheduleId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(scheduleId) &&
+          isOwner(userId) &&
+          isValidInsulinSchedule(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasParentUser(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(scheduleId) &&
+          isOwner(userId) &&
+          isValidInsulinSchedule(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt']) &&
+          hasParentUser(userId);
+        allow delete: if isValidId(userId) && isValidId(scheduleId) && isOwner(userId);
+      }
+
+      match /insulinLogs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(logId) &&
+          isOwner(userId) &&
+          isValidInsulinLog(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          hasParentUser(userId);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+      }
+
+      match /mealCompletions/{mealId} {
+        allow get: if isValidId(userId) && isValidId(mealId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(mealId) &&
+          isOwner(userId) &&
+          isValidMealCompletion(incoming(), userId, mealId) &&
+          incoming().updatedAt == request.time &&
+          hasParentUser(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(mealId) &&
+          isOwner(userId) &&
+          isValidMealCompletion(incoming(), userId, mealId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().mealId == existing().mealId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) &&
+          hasParentUser(userId);
+        allow delete: if isValidId(userId) && isValidId(mealId) && isOwner(userId);
+      }
+    }
+  }
+}
